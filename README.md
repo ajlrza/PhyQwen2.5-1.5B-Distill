@@ -1,8 +1,8 @@
-# Small Language Model: Physics Knowledge Distillation
+# PhyQwen2.5-1.5B-Distill
 Open-source repository for submission to WhiteCircle's Halo Competition.
 
 ## About
-It contains the training, evaluation, results, and other scripts needed to re-run the submission
+It contains the training, evaluation, results, and other scripts needed to re-run the model post-training
 
 The core question being asked: "Can a small language model generalize and reason over the different problem types around physics by distilling
 reasoning traces off of large language models?"
