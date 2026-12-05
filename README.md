@@ -25,6 +25,10 @@ Currently, it has a next-token prediction accuracy of 62% on the dataset but it 
 <br>
 .3 - No distillation yet from Qwen3.5-27B, lacking the script for reasoning trace pipeline, and further evaluations
 
+## Methodology
+
+<img width="1672" height="941" alt="image" src="https://github.com/user-attachments/assets/051c1547-6333-408b-8c45-73037fa11e15" />
+
 ## Results
 
 Trained on **NVidia T4 x 2** with training runtime of **5 minutes and 28.67** seconds on **3** epochs across **315 steps**. The training also processed 7.63 samples (or ~0.96 steps) per second with a training loss of **1.54** and a mean token accuracy of **~61.9%**
