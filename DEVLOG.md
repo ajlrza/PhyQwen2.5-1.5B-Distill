@@ -24,10 +24,6 @@ Once fine-tuned, it will undergo evaluation and scored against correct-wrong ans
 3. Math Derivation
 4. Practical Application
 
-## Methodology
-
-<img width="1672" height="941" alt="image" src="https://github.com/user-attachments/assets/051c1547-6333-408b-8c45-73037fa11e15" />
-
 ### INITIAL FINE-TUNING:
 
 * `Qwen2.5 1.5B` **→** `UG Physics Dataset`
