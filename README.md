@@ -34,10 +34,7 @@ Currently, it has a next-token prediction accuracy of 62% on the dataset but it 
 
 Trained on **NVidia T4 x 2** with training runtime of **5 minutes and 28.67** seconds on **3** epochs across **315 steps**. The training also processed 7.63 samples (or ~0.96 steps) per second with a training loss of **1.54** and a mean token accuracy of **~61.9%**
 
-# Model Characteristics
-
-## Model initialization
-
+## Model Characteristics
 Fine-tuned with SFTTrainer, peft, an LoRA from the HuggingFace API library.
 
 ## Model stats
