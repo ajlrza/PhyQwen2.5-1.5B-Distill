@@ -1,5 +1,6 @@
 # PhyQwen2.5-1.5B-Distill
 Open-source repository for submission to WhiteCircle's Halo Competition.
+> Kaggle Model: [Link](https://www.kaggle.com/models/anjelojannlaroza/phyqwen2.5-1.5b-distill)
 
 # Model Summary
 
