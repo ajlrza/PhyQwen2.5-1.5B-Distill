@@ -1,59 +1,103 @@
 # PhyQwen2.5-1.5B-Distill
 Open-source repository for submission to WhiteCircle's Halo Competition.
 
-## About
-It contains the training, evaluation, results, and other scripts needed to re-run the model post-training
+# Model Summary
 
-The core question being asked: "Can a small language model generalize and reason over the different problem types around physics by distilling
-reasoning traces off of large language models?"
-
-## Plan
-The small language model is trained with SFT (Supervised Fine-Tuning)
-
-Student Model: Qwen2.5=1.5B
+PhyQwen2.5-1.5B-Distill is post-trained causal language model based on Qwen2.5-1.5B from the Qwen2.5 family. 
 <br>
-Teacher Model: Qwen3.8-27B
-
-Once fine-tuned, it will undergo evaluation and scored against correct-wrong answers with the physics dataset. And keeping the weights from the initial fine-tuning, it will undergo knowledge distillation by feeding reasoning traces of a large language model, establishing
-a Teacher-Student relationship. Afterwards, it is evaluated once again on the dataset.
-
-## Dataset
-[Physics Dataset](https://huggingface.co/datasets/UGPhysics/ugphysics?collection=true)
-
-## Problem types:
-1. Laws Application
-2. Knowledge Recall
-3. Math Derivation
-4. Practical Application
-
-## Pipeline
-
-**INITIAL FINE-TUNING:**
-
-``Qwen2.5 1.5B`` **->** ``UG Physics Dataset``
 <br>
-``Fine-tuned with SFTTrainer HF class, AdamW Optimizer``
+The model architecture, as copied from the HuggingFace model card: Transformers with RoPE, SwiGLU, RMSNorm, Attention QKV bias and tied word embeddings. 
 <br>
-``Split dataset into train-test``
 <br>
-``Perform Q&A on dataset's problem column``
+The model uses UGPhysics dataset, an undergraduate physics problem-set containing sentence-based problems wth text solutions in latex. 
 <br>
-``Score each answer (0, 1)``
 <br>
+It is trained to solve textbook problems on Physics and provide its solution and answer. It is not a conversational model therefore you must be direct with your problem description. 
+<br>
+<br>
+Currently, it has a next-token prediction accuracy of 62% on the dataset but it is not yet evaluated fully.
 
-**KNOWLEDGE DISTILLATION:**
-<br>
+# Version: v0.3
 
-``Take the fine-tuned Qwen2.5 1.5B`` **->**  ``Qwen3.8-27B Teacher Model``
-<br>
-``Teacher model receives a randomized Q&A`` **->** ``teacher logits output -> Qwen2.5-1.5B``
-<br>
-``Student model answers a randomized Q&A`` **->** ``correct & wrong -> Teacher model attempts to answer``
-<br>
-``Teacher logits output from the attempt`` **->** ``KL Divergence with Student logits output``
-<br>
+**LEGEND**
 
-## Core Metrics
+0 - Initial stages of training, smaller configurations, no sweeps yet, 1 dataset processed only under an SFT-LoRA trial run
+<br>
+.3 - No distillation yet from Qwen3.5-27B, lacking the script for reasoning trace pipeline, and further evaluations
 
-1. Correct & Wrong Rate
-2. Kullback–Leibler (KL) Divergence
+## Results
+
+Trained on **NVidia T4 x 2** with training runtime of **5 minutes and 28.67** seconds on **3** epochs across **315 steps**. The training also processed 7.63 samples (or ~0.96 steps) per second with a training loss of **1.54** and a mean token accuracy of **~61.9%**
+
+# Model Characteristics
+
+## Model initialization
+
+Fine-tuned with SFTTrainer, peft, an LoRA from the HuggingFace API library.
+
+## Model stats
+
+Number of Parameters: 1.54B
+Number of Paramaters (Non-Embedding): 1.31B
+Number of Layers: 28
+Number of Attention Heads (GQA): 12 for Q and 2 for KV
+Context Length: Full 32,768 tokens
+
+Source: https://huggingface.co/Qwen/Qwen2.5-1.5B
+
+## Other details
+
+The LoRA configuration is currently at:
+Rank: 4
+<br>
+Alpha: 32
+<br>
+Dropout: 0.1
+
+# Data Overview
+
+| # | Column | Type |
+| --- | --- | --- |
+| 1 | `index` | `int64` |
+| 2 | `domain` | `string · classes` |
+| 3 | `subject` | `string · classes` |
+| 4 | `topic` | `string · classes` |
+| 5 | `problem` | `string · lengths` |
+| 6 | `solution` | `string · lengths` |
+| 7 | `answers` | `string · lengths` |
+| 8 | `answer_type` | `string · classes` |
+| 9 | `unit` | `string · classes` |
+| 10 | `is_multiple_answer` | `bool` |
+| 11 | `language` | `string · classes` |
+| 12 | `level` | `string · classes` |
+
+Source: https://huggingface.co/datasets/UGPhysics/ugphysics
+
+## Training data
+
+The following is the list of columns removed during pre-processing:
+['index', 'problem', 'solution', 'answers', 'answer_type', 'unit', 'is_multiple_answer', 'language']
+
+Wherein, the model was trained on:
+['domain', 'subject', 'topic', 'problem', 'level']
+
+The following is the list of subjects on the training data excluding Atomic Physics due to design choice.
+
+| Subject | Rows |
+| --- | --- |
+| Classical Electromagnetism [EN] | 780 rows |
+| Classical Mechanics [EN] | 1.67k rows |
+| Electrodynamics [EN] | 368 rows |
+| Geometrical Optics [EN] | 116 rows |
+| Quantum Mechanics [EN] | 2.04k rows |
+| Relativity [EN] | 414 rows |
+| Semiconductor Physics [EN] | 372 rows |
+| Solid-State Physics [EN] | 344 rows |
+| Statistical Mechanics [EN] | 1.12k rows |
+| Theoretical Mechanics [EN] | 638 rows |
+| Thermodynamics [EN] | 744 rows |
+| Wave Optics [EN] | 604 rows |
+
+Source: https://huggingface.co/datasets/UGPhysics/ugphysics
+
+>Full model card will be released soon
