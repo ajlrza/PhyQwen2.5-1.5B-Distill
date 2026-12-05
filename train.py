@@ -68,11 +68,13 @@ lora_config = LoraConfig(
     lora_dropout=0.1,
 )
 
+STUDENT_MODEL = get_peft_model(STUDENT_MODEL, lora_config, adapter_name="adapter")
+
 def train(model: PreTrainedModel, ds: dataset_dict.DatasetDict):
     trainer = SFTTrainer(
         model=model,
         args=SFTConfig(bf16=False, fp16=False),
-        train_dataset=train_ds
+        train_dataset=ds
     )
     trained = trainer.train()
     return trained
