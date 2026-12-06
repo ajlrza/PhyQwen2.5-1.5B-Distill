@@ -13,7 +13,7 @@ from transformers import (
 from transformers.tokenization_utils_tokenizers import TokenizersBackend
 from transformers.trainer_utils import TrainOutput
 
-from datasets.dataset_dict import DatasetDict
+from datasets.dataset_dict import Dataset, DatasetDict
 from datasets.load import DatasetNotFoundError
 
 from datasets import (
@@ -33,25 +33,25 @@ class ModelInit:
 
 @dataclass(slots=True)
 class DatasetPipe:
-    ug_physics_datasets: list[DatasetDict]
+    ug_physics_datasets: list[Dataset]
     ug_physics_unlisted: list[DatasetNotFoundError]
 
 def model_init() -> ModelInit:
 
-    quantize_config = BitsAndBytesConfig(load_in_8bit=True)
+    quantize_config: BitsAndBytesConfig = BitsAndBytesConfig(load_in_8bit=True)
 
-    student_model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-1.5B", quantization_config=quantize_config, device_map="auto")
-    student_tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-1.5B")
+    student_model: PreTrainedModel = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-1.5B", quantization_config=quantize_config, device_map="auto")
+    student_tokenizer: TokenizersBackend = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-1.5B")
 
-    teacher_model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen3.8-27B", quantization_config=quantize_config, device_map="auto")
-    teacher_tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen3.8-27B")
+    teacher_model: PreTrainedModel = AutoModelForCausalLM.from_pretrained("Qwen/Qwen3.8-27B", quantization_config=quantize_config, device_map="auto")
+    teacher_tokenizer: TokenizersBackend = AutoTokenizer.from_pretrained("Qwen/Qwen3.8-27B")
 
     if not hasattr(teacher_model, "visual"):
         print("No vision encoder layer detected.")
     else:
         print("Vision encoder layer detected.")
 
-    lora_config = LoraConfig(
+    lora_config: LoraConfig = LoraConfig(
         task_type=TaskType.CAUSAL_LM,
         inference_mode=False,
         r=4,
@@ -71,17 +71,22 @@ def model_init() -> ModelInit:
 def dataset_pipeline() -> DatasetPipe:
 
     ug_physics_configs: list[str] = get_dataset_config_names("UGPhysics/ugphysics")
-    ug_physics_datasets: list[DatasetDict] = []
+    ug_physics_datasets: list[Dataset] = []
     ug_physics_unlisted: list[DatasetNotFoundError] = []
 
     for config in ug_physics_configs:
 
         try:
-            loaded_ds = load_dataset("UGPhysics/ugphysics", config, None)
-            strip_ds = loaded_ds["en"].rename_column("problem", "text")
-            train_ds = strip_ds.remove_columns("index", "solution", "answers", "answer_type", "is_multiple_answer", "language", "level")
+
+            loaded_ds: DatasetDict | DatasetNotFoundError = load_dataset("UGPhysics/ugphysics", config, None)
+            strip_ds: Dataset = loaded_ds["en"].rename_column("problem", "text")
+
+            train_ds: Dataset = strip_ds.remove_columns("index", "solution", "answers", "answer_type", "is_multiple_answer", "language", "level")
             ug_physics_datasets.append(train_ds)
-        except:
+
+        except Exception as e:
+
+            print(e)
             ug_physics_unlisted.append(config)
 
     print(ug_physics_unlisted)
@@ -92,14 +97,14 @@ def dataset_pipeline() -> DatasetPipe:
         ug_physics_unlisted=ug_physics_unlisted
         )
 
-def train(model: PreTrainedModel, ds: DatasetDict):
+def train(model: PreTrainedModel, ds: Dataset):
 
-    trainer = SFTTrainer(
+    trainer: SFTTrainer = SFTTrainer(
         model=model,
         args=SFTConfig(bf16=False, fp16=False),
         train_dataset=ds
     )
-    trained = trainer.train()
+    trained: TrainOutput = trainer.train()
 
     return trained
 
@@ -107,19 +112,19 @@ if __name__ == "__main__":
 
     set_seed(42)
 
-    device = "CUDA" if torch.cuda.is_available else "CPU"
+    device = "CUDA" if torch.cuda.is_available() else "CPU"
 
     if device == "CUDA":
         for i in range(torch.cuda.device_count()):
 
-            device_name = torch.cuda.get_device_name(i)
+            device_name: str = torch.cuda.get_device_name(i)
             free_mem, total_mem = torch.cuda.mem_get_info(i)
 
-            used_mem = total_mem - free_mem
-            allocated = torch.cuda.memory_allocated(i)
+            used_mem: int = total_mem - free_mem
+            allocated: int = torch.cuda.memory_allocated(i)
 
-            reserved = torch.cuda.memory_reserved(i)
-            to_gb = lambda b: b / (1024 ** 3)
+            reserved: int = torch.cuda.memory_reserved(i)
+            to_gb: float = lambda b: b / (1024 ** 3)
             
             print(f"GPU {i}: {device_name}")
             print(f"Memory Used : {to_gb(used_mem):.2f} GB / {to_gb(total_mem):.2f} GB")
