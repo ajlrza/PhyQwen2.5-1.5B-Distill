@@ -123,6 +123,9 @@ def dataset_pipeline(dataset_repo: str) -> DatasetPipe | Literal[False]:
         elif isinstance(iterated_configs, list):
             datasets = iterated_configs
 
+    if isinstance(datasets, list):
+        datasets = concatenate_datasets(datasets)
+
     print(unlisted)
     print(datasets)
 
