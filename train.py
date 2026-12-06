@@ -1,25 +1,33 @@
 import numpy as np
 import torch, json
 
-from trl import SFTTrainer, SFTConfig
-from peft import LoraConfig, PeftModel
+import numpy as np
+import torch, json
 
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    PreTrainedModel,
-    PreTrainedTokenizerBase,
-    set_seed,
-    trainer_utils
-)
-from datasets import (
-    get_dataset_config_names, 
-    load_dataset,
-    load,
-    dataset_dict,
-)
+from transformers import AutoModelForCausalLM, AutoTokenizer, set_seed, BitsAndBytesConfig
+from datasets import concatenate_datasets, get_dataset_config_names, load_dataset
+
+from peft import LoraConfig, TaskType, get_peft_model 
+
+from trl import SFTTrainer, SFTConfig
 
 device = "CUDA" if torch.cuda.is_available else "CPU"
+
+if device == "CUDA":
+    for i in range(torch.cuda.device_count()):
+        device_name = torch.cuda.get_device_name(i)
+        
+        free_mem, total_mem = torch.cuda.mem_get_info(i)
+        used_mem = total_mem - free_mem
+        
+        allocated = torch.cuda.memory_allocated(i)
+        reserved = torch.cuda.memory_reserved(i)
+        to_gb = lambda b: b / (1024 ** 3)
+        
+        print(f"GPU {i}: {device_name}")
+        print(f"Memory Used : {to_gb(used_mem):.2f} GB / {to_gb(total_mem):.2f} GB")
+        print(f"Memory Allocated   : {to_gb(allocated):.2f} GB")
+        print(f"Memory Reserved    : {to_gb(reserved):.2f} GB\n")
 
 set_seed(42)
 
@@ -39,33 +47,34 @@ for config in UG_PHYSICS_CONFIGS:
 print(UG_PHYSICS_UNLISTED_DS)
 print(UG_PHYSICS_DS)
 
-# Fp16 for SFTTrainer, enable auto for distribution
-STUDENT_MODEL = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-1.5B", dtype=torch.float16, device_map="auto")
+quantize_config = BitsAndBytesConfig(load_in_8bit=True)
+
+STUDENT_MODEL = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-1.5B", quantization_config=quantize_config, device_map="auto")
 STUDENT_TOKENIZER = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-1.5B")
 
-#STUDENT_MODEL_CONFIG = STUDENT_MODEL.config.to_dict()
-#STUDENT_MODEL_TOKENIZER_CONFIG = STUDENT_TOKENIZER.config.to_dict()
-#STUDENT_MODEL_VOCAB = STUDENT_MODEL_CONFIG["Vocab"]
+TEACHER_MODEL = AutoModelForCausalLM.from_pretrained("Qwen/Qwen3.8-27B", quantization_config=quantize_config, device_map="auto")
+TEACHER_TOKENIZER = AutoTokenizer.from_pretrained("Qwen/Qwen3.8-27B")
 
-#TEACHER_MODEL = AutoModelForCausalLM.from_pretrained("Qwen/Qwen3.8-27B")
-#TEACHER_TOKENIZER = AutoModelForCausalLM.from_pretrained("Qwen/Qwen3.8-27B")
+if not hasattr(TEACHER_MODEL, "visual"):
+    print("No vision encoder layer detected.")
+else:
+    print("Vision encoder layer detected.")
 
-lora = LoraConfig(
-    task_type="CAUSAL_LM",
-    r=128,
-    lora_alpha=128,
-    bias="None",
+lora_config = LoraConfig(
+    task_type=TaskType.CAUSAL_LM,
+    inference_mode=False,
+    r=4,
+    lora_alpha=32,
+    lora_dropout=0.1,
 )
 
+STUDENT_MODEL = get_peft_model(STUDENT_MODEL, lora_config, adapter_name="adapter")
+
 def train(model: PreTrainedModel, ds: dataset_dict.DatasetDict):
-    adam_optim = torch.optim.AdamW(
-        model.parameters()
-    )
     trainer = SFTTrainer(
         model=model,
-        train_dataset=ds,
-        optimizers=(adam_optim, None),
-        train_dataset=load_dataset(UG_PHYSICS_DS[0]["en"], split="train")
+        args=SFTConfig(bf16=False, fp16=False),
+        train_dataset=ds
     )
     trained = trainer.train()
     return trained
