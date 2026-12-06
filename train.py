@@ -1,6 +1,10 @@
 import numpy as np
+
 import torch, json
+
 from dataclasses import dataclass
+
+from typing import Literal
 
 from transformers import (
     AutoModelForCausalLM, 
@@ -19,6 +23,8 @@ from datasets.load import DatasetNotFoundError
 from datasets import (
     get_dataset_config_names, 
     load_dataset,
+    concatenate_datasets,
+    get_dataset_default_config_name
 )
 
 from peft import LoraConfig, TaskType, get_peft_model 
@@ -36,15 +42,15 @@ class DatasetPipe:
     ug_physics_datasets: list[Dataset]
     ug_physics_unlisted: list[DatasetNotFoundError]
 
-def model_init() -> ModelInit:
+def model_init(student: str, teacher: str) -> ModelInit:
 
     quantize_config: BitsAndBytesConfig = BitsAndBytesConfig(load_in_8bit=True)
 
-    student_model: PreTrainedModel = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-1.5B", quantization_config=quantize_config, device_map="auto")
-    student_tokenizer: TokenizersBackend = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-1.5B")
+    student_model: PreTrainedModel = AutoModelForCausalLM.from_pretrained(student, quantization_config=quantize_config, device_map="auto")
+    student_tokenizer: TokenizersBackend = AutoTokenizer.from_pretrained(student)
 
-    teacher_model: PreTrainedModel = AutoModelForCausalLM.from_pretrained("Qwen/Qwen3.8-27B", quantization_config=quantize_config, device_map="auto")
-    teacher_tokenizer: TokenizersBackend = AutoTokenizer.from_pretrained("Qwen/Qwen3.8-27B")
+    teacher_model: PreTrainedModel = AutoModelForCausalLM.from_pretrained(teacher, quantization_config=quantize_config, device_map="auto")
+    teacher_tokenizer: TokenizersBackend = AutoTokenizer.from_pretrained(teacher)
 
     if not hasattr(teacher_model, "visual"):
         print("No vision encoder layer detected.")
@@ -68,33 +74,61 @@ def model_init() -> ModelInit:
         teacher_tokenizer=teacher_tokenizer
     )
 
-def dataset_pipeline() -> DatasetPipe:
+def _config_iter(dataset_repo: str, configs: list[str]) -> list[Dataset] | tuple[list[Dataset], list[DatasetNotFoundError]]:
 
-    ug_physics_configs: list[str] = get_dataset_config_names("UGPhysics/ugphysics")
-    ug_physics_datasets: list[Dataset] = []
-    ug_physics_unlisted: list[DatasetNotFoundError] = []
-
-    for config in ug_physics_configs:
+    datasets: list[Dataset] = []
+    unlisted: list[DatasetNotFoundError] = []
+    
+    for config in configs:
 
         try:
-
-            loaded_ds: DatasetDict | DatasetNotFoundError = load_dataset("UGPhysics/ugphysics", config, None)
+    
+            loaded_ds: DatasetDict | DatasetNotFoundError = load_dataset(dataset_repo, config, None)
             strip_ds: Dataset = loaded_ds["en"].rename_column("problem", "text")
-
+    
             train_ds: Dataset = strip_ds.remove_columns("index", "solution", "answers", "answer_type", "is_multiple_answer", "language", "level")
-            ug_physics_datasets.append(train_ds)
-
+            datasets.append(train_ds)
+    
         except Exception as e:
-
+    
             print(e)
-            ug_physics_unlisted.append(config)
+            unlisted.append(config)
 
-    print(ug_physics_unlisted)
-    print(ug_physics_datasets)
+    return (datasets, unlisted)
+
+def dataset_pipeline(dataset_repo: str) -> DatasetPipe | Literal[False]:
+
+    configs: list[str] = get_dataset_config_names(dataset_repo)    
+    datasets: list[Dataset] | Dataset = []
+    unlisted: list[DatasetNotFoundError] = []
+
+    if len(configs) == 0:
+
+        config_name: str | None = get_dataset_default_config_name(dataset_repo)
+
+        if (config_name == None):
+            return False
+
+        datasets: Dataset = load_dataset(dataset_repo, config_name)
+
+    elif len(configs) == 1:
+        datasets: Dataset = load_dataset(dataset_repo, configs[0])
+
+    else:
+
+        iterated_configs = _config_iter(dataset_repo, configs)
+
+        if isinstance(iterated_configs, tuple):
+            datasets, unlisted = iterated_configs
+        elif isinstance(iterated_configs, list):
+            datasets = iterated_configs
+
+    print(unlisted)
+    print(datasets)
 
     return DatasetPipe(
-        ug_physics_datasets=ug_physics_datasets,
-        ug_physics_unlisted=ug_physics_unlisted
+        ug_physics_datasets=datasets,
+        ug_physics_unlisted=unlisted
         )
 
 def train(model: PreTrainedModel, ds: Dataset):
@@ -133,9 +167,8 @@ if __name__ == "__main__":
     else:
         print("CPU detected, please use GPU.")
 
-
-    models: ModelInit = model_init()
-    datasets: DatasetPipe = dataset_pipeline()
+    models: ModelInit = model_init("qwen/Qwen2.5-1.5B", "qwen/Qwen3.8-27B")
+    datasets: DatasetPipe = dataset_pipeline("UGPhysics/ugphysics")
 
     student: tuple[PreTrainedModel, TokenizersBackend] = (models.student_model, models.student_tokenizer)
     teacher: tuple[PreTrainedModel, TokenizersBackend] = (models.teacher_model, models.teacher_tokenizer)
