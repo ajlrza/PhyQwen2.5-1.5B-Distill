@@ -64,7 +64,6 @@ def train(model: PreTrainedModel, ds: dataset_dict.DatasetDict):
     trainer = SFTTrainer(
         model=model,
         train_dataset=ds,
-        peft_config=lora,
         optimizers=(adam_optim, None),
         train_dataset=load_dataset(UG_PHYSICS_DS[0]["en"], split="train")
     )
