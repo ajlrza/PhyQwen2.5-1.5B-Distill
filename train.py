@@ -1,6 +1,6 @@
 import numpy as np
 
-import torch, json
+import torch, json, sys
 
 from dataclasses import dataclass
 
@@ -27,35 +27,78 @@ from datasets import (
     get_dataset_default_config_name
 )
 
-from peft import LoraConfig, TaskType, get_peft_model 
+from peft import (
+    LoraConfig, 
+    TaskType, 
+    get_peft_model, 
+    PeftModel, 
+    PeftModelForCausalLM
+)
+
 from trl import SFTTrainer, SFTConfig
 
 @dataclass(slots=True)
-class ModelInit:
-    student_model: PreTrainedModel
+class ModelsInit:
+    student_base_model: PreTrainedModel
     student_tokenizer: TokenizersBackend
-    teacher_model: PreTrainedModel
+    teacher_base_model: PreTrainedModel
     teacher_tokenizer: TokenizersBackend
+    student_peft_model: PeftModel
 
 @dataclass(slots=True)
 class DatasetPipe:
     ug_physics_datasets: list[Dataset]
     ug_physics_unlisted: list[DatasetNotFoundError]
 
-def model_init(student: str, teacher: str) -> ModelInit:
+def _memory_cleaner(to_clean: list) -> None:
+
+    if len(to_clean) > 1:
+        for object in to_clean:
+            del object
+
+    del to_clean[0]
+
+    torch.cuda.empty_cache()
+
+    for i in range(torch.cuda.device_count()):
+
+        device_name: str = torch.cuda.get_device_name(i)
+        free_mem, total_mem = torch.cuda.mem_get_info(i)
+
+        used_mem: int = total_mem - free_mem
+        allocated: int = torch.cuda.memory_allocated(i)
+
+        reserved: int = torch.cuda.memory_reserved(i)
+        to_gb: float = lambda b: b / (1024 ** 3)
+        
+        print(f"GPU {i}: {device_name}")
+        print(f"Memory Used : {to_gb(used_mem):.2f} GB / {to_gb(total_mem):.2f} GB")
+        print(f"Memory Allocated   : {to_gb(allocated):.2f} GB")
+        print(f"Memory Reserved    : {to_gb(reserved):.2f} GB\n")
+
+    return
+
+def model_init(student: str, teacher: str) -> ModelsInit:
 
     quantize_config: BitsAndBytesConfig = BitsAndBytesConfig(load_in_8bit=True)
 
     student_model: PreTrainedModel = AutoModelForCausalLM.from_pretrained(student, quantization_config=quantize_config, device_map="auto")
     student_tokenizer: TokenizersBackend = AutoTokenizer.from_pretrained(student)
 
-    teacher_model: PreTrainedModel = AutoModelForCausalLM.from_pretrained(teacher, quantization_config=quantize_config, device_map="auto")
-    teacher_tokenizer: TokenizersBackend = AutoTokenizer.from_pretrained(teacher)
+    teacher_model: PreTrainedModel = AutoModelForCausalLM.from_pretrained(teacher, quantization_config=quantize_config, device_map="auto") 
+    teacher_tokenizer: TokenizersBackend = AutoTokenizer.from_pretrained(teacher) 
 
-    if not hasattr(teacher_model, "visual"):
+    if hasattr(teacher_model, "visual") and teacher_model:
+
+        print("Vision encoder layer detected, possible increase in memory.")
+        print("Cleaning model initialization..")
+
+        _memory_cleaner([teacher_model, teacher_tokenizer, student_model, student_tokenizer, quantize_config])
+        print("Re-run again")
+        return
+
+    elif not hasattr(teacher_model, "visual") and teacher_model:
         print("No vision encoder layer detected.")
-    else:
-        print("Vision encoder layer detected.")
 
     lora_config: LoraConfig = LoraConfig(
         task_type=TaskType.CAUSAL_LM,
@@ -65,13 +108,14 @@ def model_init(student: str, teacher: str) -> ModelInit:
         lora_dropout=0.1,
     )
 
-    student_model = get_peft_model(student_model, lora_config, adapter_name="adapter")
+    student_peft_model = get_peft_model(student_model, lora_config, adapter_name="adapter")
 
-    return ModelInit(
-        student_model=student_model,
+    return ModelsInit(
+        student_base_model=student_model,
         student_tokenizer=student_tokenizer,
-        teacher_model=teacher_model,
-        teacher_tokenizer=teacher_tokenizer
+        teacher_base_model=teacher_model,
+        teacher_tokenizer=teacher_tokenizer,
+        student_peft_model=student_peft_model
     )
 
 def _config_iter(dataset_repo: str, configs: list[str]) -> list[Dataset] | tuple[list[Dataset], list[DatasetNotFoundError]]:
@@ -123,12 +167,6 @@ def dataset_pipeline(dataset_repo: str) -> DatasetPipe | Literal[False]:
         elif isinstance(iterated_configs, list):
             datasets = iterated_configs
 
-    if isinstance(datasets, list):
-        datasets = concatenate_datasets(datasets)
-
-    print(unlisted)
-    print(datasets)
-
     return DatasetPipe(
         ug_physics_datasets=datasets,
         ug_physics_unlisted=unlisted
@@ -150,36 +188,26 @@ if __name__ == "__main__":
     set_seed(42)
 
     device = "CUDA" if torch.cuda.is_available() else "CPU"
+    print(device)
 
-    if device == "CUDA":
-        for i in range(torch.cuda.device_count()):
-
-            device_name: str = torch.cuda.get_device_name(i)
-            free_mem, total_mem = torch.cuda.mem_get_info(i)
-
-            used_mem: int = total_mem - free_mem
-            allocated: int = torch.cuda.memory_allocated(i)
-
-            reserved: int = torch.cuda.memory_reserved(i)
-            to_gb: float = lambda b: b / (1024 ** 3)
-            
-            print(f"GPU {i}: {device_name}")
-            print(f"Memory Used : {to_gb(used_mem):.2f} GB / {to_gb(total_mem):.2f} GB")
-            print(f"Memory Allocated   : {to_gb(allocated):.2f} GB")
-            print(f"Memory Reserved    : {to_gb(reserved):.2f} GB\n")
-    else:
-        print("CPU detected, please use GPU.")
-
-    models: ModelInit = model_init("qwen/Qwen2.5-1.5B", "qwen/Qwen3.8-27B")
+    models: ModelsInit = model_init("qwen/Qwen2.5-1.5B", "qwen/Qwen3.8-27B")
     datasets: DatasetPipe = dataset_pipeline("UGPhysics/ugphysics")
 
-    student: tuple[PreTrainedModel, TokenizersBackend] = (models.student_model, models.student_tokenizer)
-    teacher: tuple[PreTrainedModel, TokenizersBackend] = (models.teacher_model, models.teacher_tokenizer)
+    student: tuple[PreTrainedModel, TokenizersBackend] = (models.student_base_model, models.student_tokenizer)
+    teacher: tuple[PreTrainedModel, TokenizersBackend] = (models.teacher_base_model, models.teacher_tokenizer)
+    peft: PeftModel = models.student_peft_model
 
-    # Steps, losses, metrics
-    train_outputs: list[TrainOutput] = []
+    if not (datasets.ug_physics_datasets):
+        print("No dataset config name found.")
+        sys.exit(0)
 
-    for dataset in datasets.ug_physics_datasets:
-        
-        model_result = train(student[0], dataset)
-        train_outputs.append(model_result)
+    print(datasets.ug_physics_unlisted)
+    
+    peft_model_result = train(peft, datasets.ug_physics_datasets)
+    print(peft_model_result)
+
+    peft.save_pretrained("Fine-tuned Student")   
+    finetuned_student: PeftModelForCausalLM = PeftModel.from_pretrained(student[0], "Fine-tuned Student")
+
+    with torch.inference_mode():
+        finetuned_student.eval()
