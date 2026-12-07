@@ -35,7 +35,12 @@ from peft import (
     PeftModelForCausalLM
 )
 
-from trl import SFTTrainer, SFTConfig
+from trl import (
+    SFTTrainer,
+    GRPOTrainer, 
+    DistillationTrainer,
+    SFTConfig
+)
 
 @dataclass(slots=True)
 class ModelsInit:
@@ -174,12 +179,20 @@ def dataset_pipeline(dataset_repo: str) -> DatasetPipe | Literal[False]:
 
 def train(model: PreTrainedModel, ds: Dataset):
 
-    trainer: SFTTrainer = SFTTrainer(
+    sft_trainer: SFTTrainer = SFTTrainer(
         model=model,
         args=SFTConfig(bf16=False, fp16=False),
         train_dataset=ds
     )
-    trained: TrainOutput = trainer.train()
+    trained: TrainOutput = sft_trainer.train()
+
+    grpo_trainer: GRPOTrainer = GRPOTrainer(
+
+    )
+
+    distill_trainer: DistillationTrainer = DistillationTrainer(
+
+    )
 
     return trained
 
