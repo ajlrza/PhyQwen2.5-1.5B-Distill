@@ -28,7 +28,7 @@ Currently, it has a next-token prediction accuracy of 62% on the dataset but it 
 
 ## Methodology
 
-<img width="1672" height="941" alt="image" src="https://github.com/user-attachments/assets/051c1547-6333-408b-8c45-73037fa11e15" />
+<img width="1672" height="941" alt="image" src="https://github.com/user-attachments/assets/4eecf725-8dcb-46b2-a137-853e58d96c9a" />
 
 ## Results
 
