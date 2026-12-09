@@ -135,7 +135,22 @@ def _config_iter(dataset_repo: str, configs: list[str]) -> list[Dataset] | tuple
             loaded_ds: DatasetDict | DatasetNotFoundError = load_dataset(dataset_repo, config, None)
             strip_ds: Dataset = loaded_ds["en"].rename_column("problem", "text")
     
-            train_ds: Dataset = strip_ds.remove_columns("index", "solution", "answers", "answer_type", "is_multiple_answer", "language", "level")
+            train_ds: Dataset = strip_ds.remove_columns("index", "answers", "answer_type", "is_multiple_answer", "language", "level")
+            train_ds = train_ds.map(
+                lambda train: {
+                    "text": [
+                        (
+                            "Below is a physics question. "
+                            "Write a solution in latex format.\n\n"
+                            f"### Problem:\n{problem}\n\n"
+                            "### Solution:\n"
+                        )
+                        for problem in train["text"]
+                    ]
+                },
+                batched=True,
+            )
+                        
             datasets.append(train_ds)
     
         except Exception as e:
