@@ -1,6 +1,6 @@
 import numpy as np
 
-import torch, json, sys
+import torch, orjson, sys
 
 from dataclasses import dataclass
 
@@ -141,9 +141,10 @@ def _config_iter(dataset_repo: str, configs: list[str]) -> list[Dataset] | tuple
                     "text": [
                         (
                             "Below is a physics question. "
-                            "Write a solution in latex format.\n\n"
+                            "Write the solution and answer in latex format.\n\n"
                             f"### Problem:\n{problem}\n\n"
                             "### Solution:\n"
+                            "### Answer:\n"
                         )
                         for problem in train["text"]
                     ]
@@ -192,24 +193,86 @@ def dataset_pipeline(dataset_repo: str) -> DatasetPipe | Literal[False]:
         ug_physics_unlisted=unlisted
         )
 
-def train(model: PreTrainedModel, ds: Dataset):
+def train(student_model: PreTrainedModel, teacher_model: PreTrainedModel, ds: Dataset, tokenizer, quantize):
 
     sft_trainer: SFTTrainer = SFTTrainer(
-        model=model,
+        model=student_model,
         args=SFTConfig(bf16=False, fp16=False),
         train_dataset=ds
     )
+
     trained: TrainOutput = sft_trainer.train()
 
     grpo_trainer: GRPOTrainer = GRPOTrainer(
-
+        model=student_model,
+        train_dataset=ds,
+        processing_class=tokenizer
     )
 
     distill_trainer: DistillationTrainer = DistillationTrainer(
-
+        student_model,
+        teacher_model,
+        args=(
+            model_init_kwargs={
+                "quantize_config": BitsAndBytesConfig(load_in_8bit=True)
+            },
+            teacher_model_init_kwargs={
+                "quantize_config": BitsAndBytesConfig(load_in_8bit=True)
+            },
+        ),
+        train_dataset=ds,
+        eval_dataset=None,
+        processing_class=tokenizer,
+        peft_config=None,
     )
 
     return trained
+
+def generate(model, tokenizer, dataset):
+
+    tokenizer.padding_side = "left"
+
+    topic_all          = dataset["topic"]
+    problem_all        = dataset["problem"]   
+    solution_all       = dataset["solution"]        
+    answers_latex_all  = dataset["answers"]     
+    n                  = len(problem_all)
+
+    results = []
+    for start in range(0, n):
+
+        prompts = problem_all[start:start + n]
+        topics = topic_all[start:start + n]
+        inputs = tokenizer(prompts, return_tensors="pt", padding=True).to(model.device)
+
+        with torch.no_grad():
+            out = model.generate(
+                **inputs,
+                max_new_tokens=1024,   
+                do_sample=False,                 
+                pad_token_id=tokenizer.pad_token_id,
+            )
+
+        texts = tokenizer.batch_decode(
+            out[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True
+        )
+
+        for topic, problem, answer in zip(
+            topic_all[start:start + n],
+            prompts, 
+            texts
+        ):
+            results.append({
+                "topic": topic,
+                "problem": problem,
+                "answer": answer,         
+            })
+
+    tokenizer.padding_side = "right"     
+   
+    with open("results.json", "w", encoding="utf-8") as f:
+        for row in results:
+            f.write(orjson.dumps(row, ensure_ascii=False) + "\n")
 
 if __name__ == "__main__":
 
